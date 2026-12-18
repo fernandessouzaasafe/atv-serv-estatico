@@ -19,38 +19,60 @@ const MIME_TYPES = {
 };
 
 const server = http.createServer(async (req, res) => {
+  // Desafio opcional: log estruturado ao finalizar cada resposta
+  res.on('finish', () => {
+    const hora = new Date().toLocaleTimeString('pt-BR', { hour12: false });
+    console.log(`[${hora}] ${req.method} ${req.url} -> ${res.statusCode}`);
+  });
+
   try {
     // 1. Extrair o caminho da URL (ignorando query strings, ex: /css/style.css?v=2)
     const { pathname } = new URL(req.url, `http://${req.headers.host}`);
+    const rawPathname = decodeURIComponent(req.url.split('?')[0]);
 
     // TODO 1: Se o pathname for '/', mapear para '/index.html'.
     // Caso contrário, usar o próprio pathname.
     const requestedPath = pathname === '/' ? '/index.html' : pathname;
 
     // TODO 2: Resolver o caminho absoluto do arquivo dentro de PUBLIC_DIR.
-    // Dica: use path.resolve(PUBLIC_DIR, `.${requestedPath}`)
-    const filePath = ''; // <-- substitua esta linha
+    const filePath = path.resolve(PUBLIC_DIR, `.${requestedPath}`);
 
     // TODO 3 (Segurança - Path Traversal):
-    // Verifique se filePath começa com PUBLIC_DIR (dica: filePath.startsWith(PUBLIC_DIR)).
-    // Se não começar, responda com status 403 ('Acesso negado') e encerre com return.
+    // Valida também o rawPathname porque new URL() remove '/../' automaticamente
+    const rawRequested = rawPathname === '/' ? '/index.html' : rawPathname;
+    const rawFilePath = path.resolve(PUBLIC_DIR, `.${rawRequested}`);
 
+    if (
+      !filePath.startsWith(PUBLIC_DIR + path.sep) ||
+      !rawFilePath.startsWith(PUBLIC_DIR + path.sep)
+    ) {
+      res.writeHead(403, { 'Content-Type': 'text/plain; charset=utf-8' });
+      return res.end('403 - Acesso negado.');
+    }
 
     // TODO 4: Identifique a extensão do arquivo com path.extname(filePath)
     // e busque o MIME type correspondente em MIME_TYPES (fallback: 'application/octet-stream').
-    const contentType = 'application/octet-stream'; // <-- ajuste esta linha
+    const ext = path.extname(filePath).toLowerCase();
+    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
 
     // TODO 5: Leia o arquivo de forma assíncrona com await fs.readFile(filePath)
     // e envie a resposta com status 200 e o cabeçalho Content-Type adequado.
-
-
+    const content = await fs.readFile(filePath);
+    res.writeHead(200, { 'Content-Type': contentType });
+    return res.end(content);
   } catch (err) {
     // TODO 6: Se err.code === 'ENOENT' (arquivo não encontrado):
     // Leia 'public/404.html' e envie com status 404 e Content-Type 'text/html; charset=utf-8'.
-    // Dica: envolva em um try/catch secundário ou retorne texto simples caso o 404.html falhe.
     if (err.code === 'ENOENT') {
-      res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
-      return res.end('404 - Recurso não encontrado.');
+      try {
+        const notFoundPath = path.join(PUBLIC_DIR, '404.html');
+        const notFoundContent = await fs.readFile(notFoundPath);
+        res.writeHead(404, { 'Content-Type': 'text/html; charset=utf-8' });
+        return res.end(notFoundContent);
+      } catch {
+        res.writeHead(404, { 'Content-Type': 'text/plain; charset=utf-8' });
+        return res.end('404 - Recurso não encontrado.');
+      }
     }
 
     // Erro interno inesperado
